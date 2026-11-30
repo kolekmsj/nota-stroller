@@ -16,49 +16,49 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Ambil kode repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Siapkan Java 17
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: temurin
 
-      # 3. Siapkan Android SDK
+      # Android SDK versi baru, tanpa paket tools yang sudah usang
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
 
-      # 4. Install SDK yang diperlukan
+      # Instal SDK yang diperlukan untuk build
       - name: Install Android SDK packages
         run: |
-          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      # 5. Siapkan Gradle
-      - name: Setup Gradle 8.2
+      # Setup Gradle
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.2'
 
-      # 6. Build APK Debug
+      # Build APK
       - name: Build Debug APK
         run: |
           gradle assembleDebug
 
-      # 7. Periksa APK hasil build
+      # Pastikan APK benar-benar terbentuk
       - name: Check APK
         run: |
           ls -lh app/build/outputs/apk/debug/
           test -f app/build/outputs/apk/debug/app-debug.apk
 
-      # 8. Ubah nama APK
+      # Ganti nama APK
       - name: Rename APK
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk nota-stroller.apk
 
-      # 9. Upload APK ke Artifacts
+      # Simpan APK agar bisa diunduh
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
