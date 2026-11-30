@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="primary_blue">#2563EB</color>
     <color name="teal_header">#148F77</color>
     <color name="header_subtitle_text">#D1FAE5</color>
     <color name="page_bg">#FFFFFF</color>

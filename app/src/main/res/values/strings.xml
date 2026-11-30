@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Stroller Nota</string>
+    <string name="subtitle_nota">Kasir &amp; Nota Persewaan Stroller</string>
+    <string name="btn_print">Cetak / Bagikan Nota</string>
     <string name="header_subtitle">Kasir &amp; Nota Persewaan Stroller</string>
     <string name="menu_buat_nota">Nota Sewa Stroller</string>
     <string name="menu_pengembalian">Nota Kembali</string>
