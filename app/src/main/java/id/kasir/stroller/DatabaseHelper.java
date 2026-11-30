@@ -9,7 +9,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 public class DatabaseHelper extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "stroller_nota.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
 
     public static final String TABLE_TRANSACTIONS = "transactions";
     public static final String TABLE_UNITS = "stroller_units";
@@ -29,6 +29,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
                 + "stroller_unit TEXT,"
                 + "days INTEGER,"
                 + "daily_rate INTEGER,"
+                + "delivery_fee INTEGER DEFAULT 0,"
                 + "total_amount INTEGER,"
                 + "status TEXT,"
                 + "late_fee INTEGER DEFAULT 0,"
@@ -80,15 +81,34 @@ public class DatabaseHelper extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_TRANSACTIONS);
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_UNITS);
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_PACKAGES);
-        onCreate(db);
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE " + TABLE_TRANSACTIONS + " ADD COLUMN delivery_fee INTEGER DEFAULT 0");
+            db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_PACKAGES + " ("
+                    + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                    + "package_name TEXT,"
+                    + "days INTEGER,"
+                    + "price INTEGER"
+                    + ")");
+            Cursor c = db.rawQuery("SELECT COUNT(*) FROM " + TABLE_PACKAGES, null);
+            int pkgCount = 0;
+            if (c.moveToFirst()) pkgCount = c.getInt(0);
+            c.close();
+            if (pkgCount == 0) {
+                insertPackage(db, "Paket Harian", 1, 35000);
+                insertPackage(db, "Paket Mingguan (7 Hari)", 7, 210000);
+                insertPackage(db, "Paket Bulanan (30 Hari)", 30, 650000);
+            }
+        } else {
+            db.execSQL("DROP TABLE IF EXISTS " + TABLE_TRANSACTIONS);
+            db.execSQL("DROP TABLE IF EXISTS " + TABLE_UNITS);
+            db.execSQL("DROP TABLE IF EXISTS " + TABLE_PACKAGES);
+            onCreate(db);
+        }
     }
 
     public long insertTransaction(String invoiceNo, String customerName, String customerPhone,
-                                  String strollerUnit, int days, int dailyRate, int totalAmount,
-                                  String createdAt) {
+                                  String strollerUnit, int days, int dailyRate, int deliveryFee,
+                                  int totalAmount, String createdAt) {
         SQLiteDatabase db = this.getWritableDatabase();
         ContentValues cv = new ContentValues();
         cv.put("invoice_no", invoiceNo);
@@ -97,6 +117,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         cv.put("stroller_unit", strollerUnit);
         cv.put("days", days);
         cv.put("daily_rate", dailyRate);
+        cv.put("delivery_fee", deliveryFee);
         cv.put("total_amount", totalAmount);
         cv.put("status", "AKTIF");
         cv.put("late_fee", 0);
@@ -132,9 +153,31 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         return updated > 0;
     }
 
-    public void addUnit(String unitName, int dailyRate) {
+    public void addUnit(String unitName, int dailyRate, String status) {
         SQLiteDatabase db = this.getWritableDatabase();
-        insertUnit(db, unitName, "READY", dailyRate);
+        String safeStatus = ("TERSEWA".equals(status)) ? "TERSEWA" : "READY";
+        insertUnit(db, unitName, safeStatus, dailyRate);
+    }
+
+    public void updateUnit(long unitId, String unitName, int dailyRate, String status) {
+        SQLiteDatabase db = this.getWritableDatabase();
+        ContentValues cv = new ContentValues();
+        cv.put("unit_name", unitName);
+        cv.put("daily_rate", dailyRate);
+        cv.put("status", ("TERSEWA".equals(status)) ? "TERSEWA" : "READY");
+        db.update(TABLE_UNITS, cv, "id = ?", new String[]{String.valueOf(unitId)});
+    }
+
+    public void deleteUnit(long unitId) {
+        SQLiteDatabase db = this.getWritableDatabase();
+        db.delete(TABLE_UNITS, "id = ?", new String[]{String.valueOf(unitId)});
+    }
+
+    public void setUnitStatus(long unitId, String status) {
+        SQLiteDatabase db = this.getWritableDatabase();
+        ContentValues cv = new ContentValues();
+        cv.put("status", ("TERSEWA".equals(status)) ? "TERSEWA" : "READY");
+        db.update(TABLE_UNITS, cv, "id = ?", new String[]{String.valueOf(unitId)});
     }
 
     public void toggleUnitStatus(long unitId) {
@@ -151,12 +194,23 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         c.close();
     }
 
-    public void updatePackagePrice(long pkgId, int days, int price) {
+    public void addPackage(String packageName, int days, int price) {
+        SQLiteDatabase db = this.getWritableDatabase();
+        insertPackage(db, packageName, days, price);
+    }
+
+    public void updatePackage(long pkgId, String packageName, int days, int price) {
         SQLiteDatabase db = this.getWritableDatabase();
         ContentValues cv = new ContentValues();
+        cv.put("package_name", packageName);
         cv.put("days", days);
         cv.put("price", price);
         db.update(TABLE_PACKAGES, cv, "id = ?", new String[]{String.valueOf(pkgId)});
+    }
+
+    public void deletePackage(long pkgId) {
+        SQLiteDatabase db = this.getWritableDatabase();
+        db.delete(TABLE_PACKAGES, "id = ?", new String[]{String.valueOf(pkgId)});
     }
 
     public Cursor getAllTransactions() {
@@ -174,6 +228,11 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         return db.rawQuery("SELECT * FROM " + TABLE_UNITS + " ORDER BY id ASC", null);
     }
 
+    public Cursor getRentedOutUnits() {
+        SQLiteDatabase db = this.getReadableDatabase();
+        return db.rawQuery("SELECT * FROM " + TABLE_UNITS + " WHERE status = 'TERSEWA' ORDER BY id ASC", null);
+    }
+
     public Cursor getAllPackages() {
         SQLiteDatabase db = this.getReadableDatabase();
         return db.rawQuery("SELECT * FROM " + TABLE_PACKAGES + " ORDER BY id ASC", null);
@@ -182,6 +241,15 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     public int countReadyUnits() {
         SQLiteDatabase db = this.getReadableDatabase();
         Cursor c = db.rawQuery("SELECT COUNT(*) FROM " + TABLE_UNITS + " WHERE status = 'READY'", null);
+        int count = 0;
+        if (c.moveToFirst()) count = c.getInt(0);
+        c.close();
+        return count;
+    }
+
+    public int countRentedUnits() {
+        SQLiteDatabase db = this.getReadableDatabase();
+        Cursor c = db.rawQuery("SELECT COUNT(*) FROM " + TABLE_UNITS + " WHERE status = 'TERSEWA'", null);
         int count = 0;
         if (c.moveToFirst()) count = c.getInt(0);
         c.close();
