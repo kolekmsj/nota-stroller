@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Stroller Nota</string>
+    <string name="subtitle_nota">Kasir &amp; Nota Persewaan Stroller</string>
+    <string name="hint_customer">Nama penyewa</string>
+    <string name="hint_stroller">Jenis / kode stroller</string>
+    <string name="hint_days">Jumlah hari sewa (misal: 3)</string>
+    <string name="hint_rate">Tarif per hari (misal: 35000)</string>
+    <string name="btn_generate">Buat Nota</string>
+    <string name="btn_print">Cetak / Bagikan Nota</string>
+    <string name="default_preview">Belum ada nota dibuat.</string>
+</resources>
