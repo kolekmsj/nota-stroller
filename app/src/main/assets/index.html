@@ -66,7 +66,6 @@
         .badge-lunas { background: #D1FAE5; color: #065F46; }
         .badge-dp { background: #FEF3C7; color: #92400E; }
 
-        /* Halaman Nota */
         #laporan-nota-page { display: none; padding: 14px; max-width: 540px; margin: 0 auto; }
         .nota-top-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
         .receipt-card { background: white; border-radius: 14px; padding: 20px 18px; box-shadow: 0 2px 8px rgba(0,0,0,0.07); margin-bottom: 14px; }
@@ -92,19 +91,16 @@
         .receipt-actions-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
         .info-note { font-size: 12px; color: #065F46; text-align: center; margin-top: 8px; font-weight: 500; }
 
-        /* Chart */
         .chart-container { display: flex; align-items: flex-end; gap: 6px; height: 135px; overflow-x: auto; padding-bottom: 6px; }
         .bar-wrapper { display: flex; flex-direction: column; align-items: center; min-width: 28px; flex: 1; }
         .bar { width: 100%; background: var(--primary); border-radius: 5px 5px 0 0; }
         .bar-label { font-size: 10px; color: var(--text-gray); margin-top: 4px; }
 
-        /* Modal */
         .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 30; align-items: center; justify-content: center; padding: 16px; }
         .modal-content { background: white; border-radius: 14px; padding: 18px; width: 100%; max-width: 440px; max-height: 85vh; overflow-y: auto; }
         .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
         .btn-close { background: none; border: none; font-size: 22px; cursor: pointer; }
 
-        /* Mode Cetak PDF / Browser Print */
         @media print {
             body { background: white !important; padding: 0 !important; }
             .nota-top-bar, .receipt-actions-grid, .info-note, #app-header, #app-bottom-nav, .modal-overlay { display: none !important; }
@@ -123,7 +119,6 @@
         <button class="btn-icon" onclick="bukaModalSetting()">⚙️ Pengaturan</button>
     </div>
 
-    <!-- HALAMAN 1: KASIR -->
     <div class="container active" id="page-kasir">
         <div class="card">
             <div class="card-title">🛒 Pilih Unit Stroller</div>
@@ -207,7 +202,6 @@
         </div>
     </div>
 
-    <!-- HALAMAN 2: RIWAYAT -->
     <div class="container" id="page-riwayat">
         <div class="card">
             <div class="card-title">📋 Riwayat Transaksi</div>
@@ -215,7 +209,6 @@
         </div>
     </div>
 
-    <!-- HALAMAN 3: LAPORAN -->
     <div class="container" id="page-laporan">
         <div class="card">
             <div class="card-title">📊 Laporan Pendapatan</div>
@@ -234,7 +227,6 @@
         </div>
     </div>
 
-    <!-- HALAMAN LAPORAN NOTA (WEB + PRINT THERMAL + PRINT PDF) -->
     <div id="laporan-nota-page">
         <div class="nota-top-bar">
             <button class="btn btn-outline" onclick="kembaliDariNota()">← Kembali</button>
@@ -243,7 +235,6 @@
 
         <div class="receipt-card" id="receipt-content"></div>
 
-        <!-- Tombol Cetak Thermal & Convert PDF -->
         <div class="receipt-actions-grid">
             <button class="btn btn-dark" onclick="printThermalNota()">🖨️ Print Thermal</button>
             <button class="btn btn-warning" onclick="printPdfNota()">📄 Print / PDF</button>
@@ -257,14 +248,12 @@
         <div class="info-note" id="nota-status-msg"></div>
     </div>
 
-    <!-- Navigasi Bawah -->
     <div class="bottom-nav" id="app-bottom-nav">
         <button class="nav-item active" onclick="switchPage('kasir', this)"><span class="nav-icon">🏪</span> Kasir</button>
         <button class="nav-item" onclick="switchPage('riwayat', this)"><span class="nav-icon">📋</span> Riwayat</button>
         <button class="nav-item" onclick="switchPage('laporan', this)"><span class="nav-icon">📊</span> Laporan</button>
     </div>
 
-    <!-- Modal Pengaturan -->
     <div class="modal-overlay" id="modal-setting">
         <div class="modal-content">
             <div class="modal-header">
@@ -669,7 +658,6 @@
             document.querySelector('.nav-item').classList.add('active');
         }
 
-        /* ================= FORMAT STRUK THERMAL 58MM (32 KOLOM) ================= */
         function padRightLeft(left, right, width = 32) {
             const space = Math.max(1, width - left.length - right.length);
             return left + ' '.repeat(space) + right;
@@ -749,14 +737,12 @@
                 setStatusMsg('Mengirim struk ke printer thermal Bluetooth...');
                 window.AndroidBridge.printThermal(teksStruk, savedPrinterMac || '');
             } else {
-                // Fallback jika dibuka di browser HP: kirim ke RawBT / salin struk
                 const rawbtUrl = 'rawbt:' + encodeURIComponent(teksStruk);
                 window.location.href = rawbtUrl;
                 setStatusMsg('Membuka aplikasi printer thermal (RawBT)...');
             }
         }
 
-        /* ================= PRINT / CONVERT KE PDF ================= */
         function printPdfNota() {
             if (!transaksiAktif) return;
             const fileName = `Nota-${transaksiAktif.nota}-${transaksiAktif.pelanggan.replace(/\s+/g, '_')}`;
