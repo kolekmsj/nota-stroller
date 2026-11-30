@@ -1,64 +1,71 @@
 package id.kasir.stroller;
 
-import android.Manifest;
-import android.annotation.SuppressLint;
-import android.app.Activity;
-import android.app.AlertDialog;
-import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
-import android.bluetooth.BluetoothSocket;
-import android.content.Context;
-import android.content.pm.PackageManager;
-import android.os.Build;
 import android.os.Bundle;
-import android.print.PrintAttributes;
-import android.print.PrintDocumentAdapter;
-import android.print.PrintManager;
-import android.webkit.JavascriptInterface;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.TextView;
 import android.widget.Toast;
+import androidx.appcompat.app.AppCompatActivity;
+import java.text.NumberFormat;
+import java.util.Locale;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
+public class MainActivity extends AppCompatActivity {
 
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
-import java.util.UUID;
+    private EditText etCustomerName;
+    private EditText etStrollerType;
+    private EditText etDays;
+    private EditText etDailyRate;
+    private TextView tvPreview;
 
-public class MainActivity extends Activity {
-    private WebView webView;
-    private static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
-
-    @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{
-                        Manifest.permission.BLUETOOTH_CONNECT,
-                        Manifest.permission.BLUETOOTH_SCAN
-                }, 101);
-            }
-        }
+        etCustomerName = findViewById(R.id.etCustomerName);
+        etStrollerType = findViewById(R.id.etStrollerType);
+        etDays = findViewById(R.id.etDays);
+        etDailyRate = findViewById(R.id.etDailyRate);
+        tvPreview = findViewById(R.id.tvPreview);
 
-        webView = new WebView(this);
-        WebSettings settings = webView.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setAllowFileAccess(true);
+        Button btnGenerate = findViewById(R.id.btnGenerateReceipt);
+        Button btnPrint = findViewById(R.id.btnPrintBluetooth);
 
-        webView.setWebViewClient(new WebViewClient());
-        webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
-        webView.loadUrl("file:///android_asset/index.html");
-
-        setContentView(webView);
+        btnGenerate.setOnClickListener(v -> generateReceipt());
+        btnPrint.setOnClickListener(v ->
+                Toast.makeText(this, "Siapkan koneksi printer Bluetooth / ekspor nota", Toast.LENGTH_SHORT).show()
+        );
     }
 
-    public class
+    private void generateReceipt() {
+        String customer = etCustomerName.getText().toString().trim();
+        String stroller = etStrollerType.getText().toString().trim();
+        String daysStr = etDays.getText().toString().trim();
+        String rateStr = etDailyRate.getText().toString().trim();
+
+        if (customer.isEmpty()) customer = "Pelanggan Umum";
+        if (stroller.isEmpty()) stroller = "Stroller Cabin";
+
+        int days = 1;
+        long rate = 35000L;
+        try {
+            if (!daysStr.isEmpty()) days = Math.max(1, Integer.parseInt(daysStr));
+            if (!rateStr.isEmpty()) rate = Math.max(0L, Long.parseLong(rateStr));
+        } catch (NumberFormatException ignored) {
+        }
+
+        long total = days * rate;
+        NumberFormat rupiah = NumberFormat.getCurrencyInstance(new Locale("id", "ID"));
+
+        String receipt = "=== STROLLER NOTA ===\n"
+                + "Penyewa : " + customer + "\n"
+                + "Unit    : " + stroller + "\n"
+                + "Durasi  : " + days + " hari\n"
+                + "Tarif   : " + rupiah.format(rate) + "/hari\n"
+                + "------------------------\n"
+                + "TOTAL   : " + rupiah.format(total) + "\n"
+                + "Terima kasih telah menyewa!";
+
+        tvPreview.setText(receipt);
+    }
+}
