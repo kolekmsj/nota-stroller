@@ -148,7 +148,6 @@ public class MainActivity extends Activity {
                     socket.connect();
                     OutputStream out = socket.getOutputStream();
 
-                    // ESC @ (Init printer) + ESC a 0 (Align Left)
                     out.write(new byte[]{0x1B, 0x40});
                     out.write(text.getBytes(StandardCharsets.UTF_8));
                     out.write(new byte[]{0x0A, 0x0A, 0x0A});
