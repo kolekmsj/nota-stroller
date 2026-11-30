@@ -2,7 +2,7 @@
 <resources>
     <style name="Theme.StrollerNota" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/teal_header</item>
-        <item name="colorPrimaryDark">@color/teal_header</item>
+        <item name="colorPrimaryDark">@color/teal_dark</item>
         <item name="colorAccent">@color/teal_header</item>
     </style>
 </resources>

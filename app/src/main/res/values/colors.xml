@@ -2,11 +2,13 @@
 <resources>
     <color name="primary_blue">#2563EB</color>
     <color name="teal_header">#148F77</color>
+    <color name="teal_dark">#0F766E</color>
     <color name="header_subtitle_text">#D1FAE5</color>
-    <color name="page_bg">#FFFFFF</color>
+    <color name="page_bg">#F8FAFC</color>
     <color name="card_white">#FFFFFF</color>
     <color name="card_border">#E5E7EB</color>
     <color name="text_dark">#0F172A</color>
+    <color name="text_muted">#475569</color>
     <color name="white">#FFFFFF</color>
     <color name="ic_launcher_background">#148F77</color>
 </resources>
