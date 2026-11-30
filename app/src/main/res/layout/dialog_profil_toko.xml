@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="18dp">
+
+    <EditText
+        android:id="@+id/etShopName"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Nama usaha persewaan"
+        android:inputType="text" />
+
+    <EditText
+        android:id="@+id/etShopTagline"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:hint="Tagline / deskripsi singkat"
+        android:inputType="text" />
+
+    <EditText
+        android:id="@+id/etShopAddress"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:hint="Alamat / kontak persewaan"
+        android:inputType="textMultiLine" />
+</LinearLayout>
