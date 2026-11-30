@@ -24,11 +24,33 @@
             android:hint="Nomor WhatsApp (opsional)"
             android:inputType="phone" />
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Pilih Unit Stroller:"
+            android:textColor="@color/text_dark"
+            android:textStyle="bold" />
+
         <Spinner
             android:id="@+id/spDialogUnit"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp" />
+            android:layout_marginTop="4dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Pilih Paket Sewa (opsional):"
+            android:textColor="@color/text_dark"
+            android:textStyle="bold" />
+
+        <Spinner
+            android:id="@+id/spDialogPackage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" />
 
         <EditText
             android:id="@+id/etDialogDays"
@@ -44,6 +66,14 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:hint="Tarif per hari (Rp)"
+            android:inputType="number" />
+
+        <EditText
+            android:id="@+id/etDialogDelivery"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="Ongkos kirim (Rp, isi 0 jika ambil sendiri)"
             android:inputType="number" />
     </LinearLayout>
 </ScrollView>
