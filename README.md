@@ -1,3 +1,3 @@
 # Stroller Nota
 
-Aplikasi kasir dan nota persewaan stroller berbasis Android Native (Java) dengan tampilan menu grid bernuansa teal, ikon stroller, dan build otomatis via GitHub Actions.
+Aplikasi kasir dan nota persewaan stroller berbasis Android Native (Java) dengan database SQLite lokal, ekspor PDF, manajemen unit & tarif, printer Bluetooth, dan build otomatis via GitHub Actions.
