@@ -14,18 +14,6 @@ android {
         versionName "2.0"
     }
 
-    buildTypes {
-        debug {
-            applicationIdSuffix ""
-        }
-    }
-
-    applicationVariants.all { variant ->
-        variant.outputs.all {
-            outputFileName = "Stroller-Nota.apk"
-        }
-    }
-
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
