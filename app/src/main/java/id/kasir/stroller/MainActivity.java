@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -14,11 +15,13 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.text.InputType;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -26,7 +29,6 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
-import android.content.pm.PackageManager;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -101,9 +103,10 @@ public class MainActivity extends AppCompatActivity {
         tvHeaderSubtitle.setText(shopName + " • " + shopTagline);
 
         int ready = dbHelper.countReadyUnits();
+        int keluar = dbHelper.countRentedUnits();
         int total = dbHelper.countTotalUnits();
         String btLabel = selectedPrinterName.isEmpty() ? "Printer: Belum dipilih" : "Printer: " + selectedPrinterName;
-        tvStatusBar.setText(btLabel + " | Unit Ready: " + ready + "/" + total);
+        tvStatusBar.setText(btLabel + " | Ready: " + ready + "/" + total + " | Keluar: " + keluar);
     }
 
     private void setupAllMenus() {
@@ -124,8 +127,10 @@ public class MainActivity extends AppCompatActivity {
         EditText etCustomer = view.findViewById(R.id.etDialogCustomer);
         EditText etPhone = view.findViewById(R.id.etDialogPhone);
         Spinner spUnit = view.findViewById(R.id.spDialogUnit);
+        Spinner spPackage = view.findViewById(R.id.spDialogPackage);
         EditText etDays = view.findViewById(R.id.etDialogDays);
         EditText etRate = view.findViewById(R.id.etDialogRate);
+        EditText etDelivery = view.findViewById(R.id.etDialogDelivery);
 
         List<String> unitNames = new ArrayList<>();
         List<Integer> unitRates = new ArrayList<>();
@@ -144,16 +149,53 @@ public class MainActivity extends AppCompatActivity {
             unitRates.add(35000);
         }
 
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, unitNames);
-        spUnit.setAdapter(adapter);
+        List<String> pkgLabels = new ArrayList<>();
+        List<Integer> pkgDaysList = new ArrayList<>();
+        List<Integer> pkgPricesList = new ArrayList<>();
+        pkgLabels.add("-- Tarif Harian Manual --");
+        pkgDaysList.add(-1);
+        pkgPricesList.add(-1);
+
+        Cursor cp = dbHelper.getAllPackages();
+        while (cp.moveToNext()) {
+            String pName = cp.getString(cp.getColumnIndexOrThrow("package_name"));
+            int pDays = cp.getInt(cp.getColumnIndexOrThrow("days"));
+            int pPrice = cp.getInt(cp.getColumnIndexOrThrow("price"));
+            pkgLabels.add(pName + " (" + pDays + " hr - Rp" + pPrice + ")");
+            pkgDaysList.add(pDays);
+            pkgPricesList.add(pPrice);
+        }
+        cp.close();
+
+        spUnit.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, unitNames));
+        spPackage.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, pkgLabels));
+
         etDays.setText("1");
         etRate.setText(String.valueOf(unitRates.get(0)));
+        etDelivery.setText("0");
 
         spUnit.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(android.widget.AdapterView<?> parent, View v, int pos, long id) {
-                if (pos >= 0 && pos < unitRates.size()) {
+                if (spPackage.getSelectedItemPosition() == 0 && pos >= 0 && pos < unitRates.size()) {
                     etRate.setText(String.valueOf(unitRates.get(pos)));
+                }
+            }
+
+            @Override
+            public void onNothingSelected(android.widget.AdapterView<?> parent) {
+            }
+        });
+
+        spPackage.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(android.widget.AdapterView<?> parent, View v, int pos, long id) {
+                if (pos > 0 && pos < pkgDaysList.size()) {
+                    int pDays = Math.max(1, pkgDaysList.get(pos));
+                    int pPrice = Math.max(0, pkgPricesList.get(pos));
+                    int perDay = pPrice / pDays;
+                    etDays.setText(String.valueOf(pDays));
+                    etRate.setText(String.valueOf(perDay));
                 }
             }
 
@@ -176,15 +218,22 @@ public class MainActivity extends AppCompatActivity {
                     if (days < 1) days = 1;
                     int rate = parseIntSafe(etRate.getText().toString().trim(), 35000);
                     if (rate < 0) rate = 0;
+                    int deliveryFee = Math.max(0, parseIntSafe(etDelivery.getText().toString().trim(), 0));
 
                     if (customer.isEmpty()) customer = "Pelanggan Umum";
                     if (phone.isEmpty()) phone = "-";
 
-                    int total = days * rate;
+                    int pkgPos = spPackage.getSelectedItemPosition();
+                    int rentalSubtotal = days * rate;
+                    if (pkgPos > 0 && pkgPos < pkgDaysList.size() && days == pkgDaysList.get(pkgPos)) {
+                        rentalSubtotal = pkgPricesList.get(pkgPos);
+                    }
+                    int total = rentalSubtotal + deliveryFee;
+
                     String invoiceNo = "SN-" + new SimpleDateFormat("yyMMdd-HHmmss", Locale.getDefault()).format(new Date());
                     String nowStr = new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(new Date());
 
-                    dbHelper.insertTransaction(invoiceNo, customer, phone, cleanUnit, days, rate, total, nowStr);
+                    dbHelper.insertTransaction(invoiceNo, customer, phone, cleanUnit, days, rate, deliveryFee, total, nowStr);
 
                     NumberFormat rupiah = NumberFormat.getCurrencyInstance(new Locale("id", "ID"));
                     String shopName = prefs.getString("shop_name", "Stroller Nota");
@@ -199,9 +248,10 @@ public class MainActivity extends AppCompatActivity {
                     sb.append("Tanggal : ").append(nowStr).append("\n");
                     sb.append("Penyewa : ").append(customer).append("\n");
                     sb.append("No. WA  : ").append(phone).append("\n");
-                    sb.append("Unit    : ").append(cleanUnit).append("\n");
+                    sb.append("Unit    : ").append(cleanUnit).append(" (TERSEWA)\n");
                     sb.append("Durasi  : ").append(days).append(" hari\n");
-                    sb.append("Tarif   : ").append(rupiah.format(rate)).append("/hari\n");
+                    sb.append("Sewa    : ").append(rupiah.format(rentalSubtotal)).append("\n");
+                    sb.append("Ongkir  : ").append(rupiah.format(deliveryFee)).append("\n");
                     sb.append("----------------------------\n");
                     sb.append("TOTAL   : ").append(rupiah.format(total)).append("\n");
                     sb.append("Status  : SEWA AKTIF\n");
@@ -272,6 +322,9 @@ public class MainActivity extends AppCompatActivity {
 
     private void openUnitStrollerDialog() {
         List<Long> unitIds = new ArrayList<>();
+        List<String> rawNames = new ArrayList<>();
+        List<String> unitStatuses = new ArrayList<>();
+        List<Integer> unitRates = new ArrayList<>();
         List<String> unitItems = new ArrayList<>();
         NumberFormat rupiah = NumberFormat.getCurrencyInstance(new Locale("id", "ID"));
 
@@ -282,19 +335,46 @@ public class MainActivity extends AppCompatActivity {
             String status = c.getString(c.getColumnIndexOrThrow("status"));
             int rate = c.getInt(c.getColumnIndexOrThrow("daily_rate"));
             unitIds.add(id);
+            rawNames.add(name);
+            unitStatuses.add(status);
+            unitRates.add(rate);
             unitItems.add(name + " [" + status + "] - " + rupiah.format(rate) + "/hari");
         }
         c.close();
 
         String[] arr = unitItems.toArray(new String[0]);
         new AlertDialog.Builder(this)
-                .setTitle("Daftar Unit Stroller (Ketuk untuk ubah status)")
-                .setItems(arr, (dialog, which) -> {
-                    dbHelper.toggleUnitStatus(unitIds.get(which));
+                .setTitle("Daftar Unit (Ketuk: Edit/Hapus)")
+                .setItems(arr, (dialog, which) -> openEditUnitDialog(
+                        unitIds.get(which), rawNames.get(which), unitRates.get(which), unitStatuses.get(which)))
+                .setPositiveButton("+ Tambah Unit", (dialog, which) -> openAddUnitDialog())
+                .setNegativeButton("Unit Keluar", (dialog, which) -> openRentedOutUnitsDialog())
+                .setNeutralButton("Tutup", null)
+                .show();
+    }
+
+    private void openRentedOutUnitsDialog() {
+        List<Long> rentedIds = new ArrayList<>();
+        List<String> rentedLabels = new ArrayList<>();
+        Cursor c = dbHelper.getRentedOutUnits();
+        while (c.moveToNext()) {
+            rentedIds.add(c.getLong(c.getColumnIndexOrThrow("id")));
+            rentedLabels.add(c.getString(c.getColumnIndexOrThrow("unit_name")) + " (TERSEWA)");
+        }
+        c.close();
+
+        if (rentedIds.isEmpty()) {
+            Toast.makeText(this, "Tidak ada unit yang sedang keluar / tersewa", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle("Unit Keluar / Tersewa (Ketuk -> READY)")
+                .setItems(rentedLabels.toArray(new String[0]), (dialog, which) -> {
+                    dbHelper.setUnitStatus(rentedIds.get(which), "READY");
                     refreshHeaderAndStatus();
-                    Toast.makeText(this, "Status unit diperbarui", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Unit ditandai menjadi READY", Toast.LENGTH_SHORT).show();
                 })
-                .setNeutralButton("+ Tambah Unit", (dialog, which) -> openAddUnitDialog())
                 .setPositiveButton("Tutup", null)
                 .show();
     }
@@ -312,12 +392,56 @@ public class MainActivity extends AppCompatActivity {
                     String name = etName.getText().toString().trim();
                     int rate = Math.max(0, parseIntSafe(etRate.getText().toString().trim(), 35000));
                     if (!name.isEmpty()) {
-                        dbHelper.addUnit(name, rate);
+                        dbHelper.addUnit(name, rate, "READY");
                         refreshHeaderAndStatus();
                         Toast.makeText(this, "Unit " + name + " ditambahkan", Toast.LENGTH_SHORT).show();
                     }
                 })
                 .setNegativeButton("Batal", null)
+                .show();
+    }
+
+    private void openEditUnitDialog(long unitId, String currentName, int currentRate, String currentStatus) {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (18 * getResources().getDisplayMetrics().density);
+        container.setPadding(pad, pad, pad, pad);
+
+        EditText etName = new EditText(this);
+        etName.setHint("Nama unit stroller");
+        etName.setText(currentName);
+        container.addView(etName);
+
+        EditText etRate = new EditText(this);
+        etRate.setHint("Tarif per hari (Rp)");
+        etRate.setInputType(InputType.TYPE_CLASS_NUMBER);
+        etRate.setText(String.valueOf(currentRate));
+        container.addView(etRate);
+
+        Spinner spStatus = new Spinner(this);
+        String[] statuses = {"READY", "TERSEWA"};
+        spStatus.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, statuses));
+        spStatus.setSelection("TERSEWA".equals(currentStatus) ? 1 : 0);
+        container.addView(spStatus);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Pengaturan Unit Stroller")
+                .setView(container)
+                .setPositiveButton("Simpan", (dialog, which) -> {
+                    String newName = etName.getText().toString().trim();
+                    if (newName.isEmpty()) newName = currentName;
+                    int newRate = Math.max(0, parseIntSafe(etRate.getText().toString().trim(), currentRate));
+                    String newStatus = statuses[Math.max(0, spStatus.getSelectedItemPosition())];
+                    dbHelper.updateUnit(unitId, newName, newRate, newStatus);
+                    refreshHeaderAndStatus();
+                    Toast.makeText(this, "Unit diperbarui", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Hapus Unit", (dialog, which) -> {
+                    dbHelper.deleteUnit(unitId);
+                    refreshHeaderAndStatus();
+                    Toast.makeText(this, "Unit dihapus", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("Batal", null)
                 .show();
     }
 
@@ -344,24 +468,64 @@ public class MainActivity extends AppCompatActivity {
         c.close();
 
         new AlertDialog.Builder(this)
-                .setTitle("Tarif & Paket Sewa (Ketuk untuk edit harga)")
-                .setItems(displayList.toArray(new String[0]), (dialog, which) -> {
-                    EditText input = new EditText(this);
-                    input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-                    input.setText(String.valueOf(pkgPrices.get(which)));
+                .setTitle("Tarif & Paket Sewa (Ketuk: Edit/Hapus)")
+                .setItems(displayList.toArray(new String[0]), (dialog, which) -> openEditPackageDialog(
+                        pkgIds.get(which), pkgNames.get(which), pkgDays.get(which), pkgPrices.get(which)))
+                .setPositiveButton("+ Tambah Paket", (dialog, which) -> openAddPackageDialog())
+                .setNegativeButton("Tutup", null)
+                .show();
+    }
 
-                    new AlertDialog.Builder(this)
-                            .setTitle("Ubah Harga " + pkgNames.get(which))
-                            .setView(input)
-                            .setPositiveButton("Simpan", (d, w) -> {
-                                int newPrice = Math.max(0, parseIntSafe(input.getText().toString().trim(), pkgPrices.get(which)));
-                                dbHelper.updatePackagePrice(pkgIds.get(which), pkgDays.get(which), newPrice);
-                                Toast.makeText(this, "Tarif paket diperbarui", Toast.LENGTH_SHORT).show();
-                            })
-                            .setNegativeButton("Batal", null)
-                            .show();
+    private void openAddPackageDialog() {
+        View view = LayoutInflater.from(this).inflate(R.layout.dialog_tambah_paket, null);
+        EditText etName = view.findViewById(R.id.etPackageName);
+        EditText etDays = view.findViewById(R.id.etPackageDays);
+        EditText etPrice = view.findViewById(R.id.etPackagePrice);
+        etDays.setText("3");
+        etPrice.setText("100000");
+
+        new AlertDialog.Builder(this)
+                .setTitle("Tambah Paket Sewa")
+                .setView(view)
+                .setPositiveButton("Simpan Paket", (dialog, which) -> {
+                    String name = etName.getText().toString().trim();
+                    int days = Math.max(1, parseIntSafe(etDays.getText().toString().trim(), 1));
+                    int price = Math.max(0, parseIntSafe(etPrice.getText().toString().trim(), 35000));
+                    if (!name.isEmpty()) {
+                        dbHelper.addPackage(name, days, price);
+                        Toast.makeText(this, "Paket " + name + " ditambahkan", Toast.LENGTH_SHORT).show();
+                    }
                 })
-                .setPositiveButton("Tutup", null)
+                .setNegativeButton("Batal", null)
+                .show();
+    }
+
+    private void openEditPackageDialog(long pkgId, String currentName, int currentDays, int currentPrice) {
+        View view = LayoutInflater.from(this).inflate(R.layout.dialog_tambah_paket, null);
+        EditText etName = view.findViewById(R.id.etPackageName);
+        EditText etDays = view.findViewById(R.id.etPackageDays);
+        EditText etPrice = view.findViewById(R.id.etPackagePrice);
+
+        etName.setText(currentName);
+        etDays.setText(String.valueOf(currentDays));
+        etPrice.setText(String.valueOf(currentPrice));
+
+        new AlertDialog.Builder(this)
+                .setTitle("Edit / Hapus Paket Sewa")
+                .setView(view)
+                .setPositiveButton("Simpan", (dialog, which) -> {
+                    String newName = etName.getText().toString().trim();
+                    if (newName.isEmpty()) newName = currentName;
+                    int newDays = Math.max(1, parseIntSafe(etDays.getText().toString().trim(), currentDays));
+                    int newPrice = Math.max(0, parseIntSafe(etPrice.getText().toString().trim(), currentPrice));
+                    dbHelper.updatePackage(pkgId, newName, newDays, newPrice);
+                    Toast.makeText(this, "Paket diperbarui", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Hapus Paket", (dialog, which) -> {
+                    dbHelper.deletePackage(pkgId);
+                    Toast.makeText(this, "Paket dihapus", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("Batal", null)
                 .show();
     }
 
@@ -449,12 +613,13 @@ public class MainActivity extends AppCompatActivity {
             String unit = c.getString(c.getColumnIndexOrThrow("stroller_unit"));
             int days = c.getInt(c.getColumnIndexOrThrow("days"));
             int rate = c.getInt(c.getColumnIndexOrThrow("daily_rate"));
+            int delivery = c.getInt(c.getColumnIndexOrThrow("delivery_fee"));
             int total = c.getInt(c.getColumnIndexOrThrow("total_amount"));
             int lateFee = c.getInt(c.getColumnIndexOrThrow("late_fee"));
             String status = c.getString(c.getColumnIndexOrThrow("status"));
             String date = c.getString(c.getColumnIndexOrThrow("created_at"));
 
-            summaries.add(inv + " | " + cust + " | " + rupiah.format(total) + " [" + status + "]");
+            summaries.add(inv + " | " + cust + " | " + rupiah.format(total + lateFee) + " [" + status + "]");
             phones.add("-".equals(phone) ? "" : phone);
 
             String receipt = "=== STROLLER NOTA ===\n"
@@ -463,6 +628,7 @@ public class MainActivity extends AppCompatActivity {
                     + "Penyewa : " + cust + " (" + phone + ")\n"
                     + "Unit    : " + unit + "\n"
                     + "Durasi  : " + days + " hari x " + rupiah.format(rate) + "\n"
+                    + "Ongkir  : " + rupiah.format(delivery) + "\n"
                     + "Denda   : " + rupiah.format(lateFee) + "\n"
                     + "TOTAL   : " + rupiah.format(total + lateFee) + "\n"
                     + "Status  : " + status;
@@ -675,7 +841,7 @@ public class MainActivity extends AppCompatActivity {
     private void openTentangDialog() {
         new AlertDialog.Builder(this)
                 .setTitle("Tentang Aplikasi")
-                .setMessage("Stroller Nota v1.2.0\nAplikasi kasir, nota sewa & pengembalian, manajemen unit & tarif, ekspor PDF, riwayat SQLite, kirim WhatsApp, serta cetak Bluetooth untuk persewaan stroller.")
+                .setMessage("Stroller Nota v1.3.0\nAplikasi kasir, nota sewa & pengembalian, manajemen unit & unit keluar, paket sewa, ongkos kirim, ekspor PDF, riwayat SQLite, kirim WhatsApp, serta cetak Bluetooth.")
                 .setPositiveButton("Tutup", null)
                 .show();
     }
