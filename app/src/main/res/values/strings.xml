@@ -1,12 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Stroller Nota</string>
-    <string name="subtitle_nota">Kasir &amp; Nota Persewaan Stroller</string>
+    <string name="header_subtitle">Kasir &amp; Nota Persewaan Stroller</string>
+    <string name="menu_buat_nota">Nota Sewa Stroller</string>
+    <string name="menu_pengembalian">Nota Kembali</string>
+    <string name="menu_unit_stroller">Daftar Unit Stroller</string>
+    <string name="menu_tarif_sewa">Tarif &amp; Paket Sewa</string>
+    <string name="menu_cetak_pdf">Nota ke PDF</string>
+    <string name="menu_pelanggan">Data Penyewa</string>
+    <string name="menu_riwayat">Riwayat Transaksi</string>
+    <string name="menu_printer">Printer Bluetooth</string>
+    <string name="menu_profil_toko">Profil Persewaan</string>
+    <string name="menu_tentang">Tentang Aplikasi</string>
+    <string name="quick_receipt_title">Buat &amp; Pratinjau Nota Cepat</string>
     <string name="hint_customer">Nama penyewa</string>
     <string name="hint_stroller">Jenis / kode stroller</string>
-    <string name="hint_days">Jumlah hari sewa (misal: 3)</string>
-    <string name="hint_rate">Tarif per hari (misal: 35000)</string>
+    <string name="hint_days">Hari sewa (misal: 3)</string>
+    <string name="hint_rate">Tarif/hari (misal: 35000)</string>
     <string name="btn_generate">Buat Nota</string>
-    <string name="btn_print">Cetak / Bagikan Nota</string>
     <string name="default_preview">Belum ada nota dibuat.</string>
 </resources>
