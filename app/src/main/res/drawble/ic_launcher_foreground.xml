@@ -5,28 +5,24 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Kanopi & Keranjang Stroller -->
     <path
         android:fillColor="#FFFFFF"
         android:pathData="M34,48 L72,48 L67,66 L41,66 Z" />
     <path
         android:fillColor="#93C5FD"
         android:pathData="M52,30 C64,30 72,38 72,48 L52,48 Z" />
-    <!-- Pegangan Dorong Stroller -->
     <path
         android:strokeColor="#FFFFFF"
         android:strokeWidth="4"
         android:strokeLineCap="round"
         android:fillColor="#00000000"
         android:pathData="M34,48 L28,34 L22,34" />
-    <!-- Roda Stroller -->
     <path
         android:fillColor="#FFFFFF"
         android:pathData="M43,75 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
     <path
         android:fillColor="#FFFFFF"
         android:pathData="M65,75 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
-    <!-- Badge Nota Kecil di Kanan Atas -->
     <path
         android:fillColor="#FBBF24"
         android:pathData="M66,24 L82,24 L82,40 L78,37 L74,40 L70,37 L66,40 Z" />
