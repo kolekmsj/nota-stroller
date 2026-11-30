@@ -6,7 +6,6 @@ import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -27,10 +26,12 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import android.content.pm.PackageManager;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.URLEncoder;
 import java.text.NumberFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -54,6 +55,7 @@ public class MainActivity extends AppCompatActivity {
     private TextView tvPreview;
     private String lastReceiptText = "";
     private String lastInvoiceNo = "";
+    private String lastCustomerPhone = "";
     private String selectedPrinterMac = "";
     private String selectedPrinterName = "";
 
@@ -86,6 +88,9 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
+        Button btnWhatsApp = findViewById(R.id.btnSendWhatsApp);
+        btnWhatsApp.setOnClickListener(v -> sendReceiptToWhatsApp(lastCustomerPhone, lastReceiptText));
+
         refreshHeaderAndStatus();
         setupAllMenus();
     }
@@ -114,7 +119,6 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.menuTentang).setOnClickListener(v -> openTentangDialog());
     }
 
-    // 1. MENU NOTA SEWA STROLLER (Simpan SQLite + Pratinjau + Cetak/Bagikan)
     private void openBuatNotaDialog() {
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_buat_nota, null);
         EditText etCustomer = view.findViewById(R.id.etDialogCustomer);
@@ -166,7 +170,7 @@ public class MainActivity extends AppCompatActivity {
                     String phone = etPhone.getText().toString().trim();
                     int pos = spUnit.getSelectedItemPosition();
                     String rawUnit = unitNames.get(Math.max(0, pos));
-                    String cleanUnit = rawUnit.replaceAll("\s*\([^)]*\)$", "").trim();
+                    String cleanUnit = rawUnit.replaceAll("\\s*\\([^)]*\\)$", "").trim();
 
                     int days = parseIntSafe(etDays.getText().toString().trim(), 1);
                     if (days < 1) days = 1;
@@ -186,32 +190,26 @@ public class MainActivity extends AppCompatActivity {
                     String shopName = prefs.getString("shop_name", "Stroller Nota");
                     String shopAddress = prefs.getString("shop_address", "");
 
+                    StringBuilder sb = new StringBuilder();
+                    sb.append("=== ").append(shopName.toUpperCase(Locale.ROOT)).append(" ===\n");
+                    if (!shopAddress.isEmpty()) {
+                        sb.append(shopAddress).append("\n");
+                    }
+                    sb.append("No. Nota: ").append(invoiceNo).append("\n");
+                    sb.append("Tanggal : ").append(nowStr).append("\n");
+                    sb.append("Penyewa : ").append(customer).append("\n");
+                    sb.append("No. WA  : ").append(phone).append("\n");
+                    sb.append("Unit    : ").append(cleanUnit).append("\n");
+                    sb.append("Durasi  : ").append(days).append(" hari\n");
+                    sb.append("Tarif   : ").append(rupiah.format(rate)).append("/hari\n");
+                    sb.append("----------------------------\n");
+                    sb.append("TOTAL   : ").append(rupiah.format(total)).append("\n");
+                    sb.append("Status  : SEWA AKTIF\n");
+                    sb.append("Terima kasih telah menyewa!");
+
                     lastInvoiceNo = invoiceNo;
-                    lastReceiptText = "=== " + shopName.toUpperCase(Locale.ROOT) + " ===
-"
-                            + (shopAddress.isEmpty() ? "" : shopAddress + "
-")
-                            + "No. Nota: " + invoiceNo + "
-"
-                            + "Tanggal : " + nowStr + "
-"
-                            + "Penyewa : " + customer + "
-"
-                            + "No. WA  : " + phone + "
-"
-                            + "Unit    : " + cleanUnit + "
-"
-                            + "Durasi  : " + days + " hari
-"
-                            + "Tarif   : " + rupiah.format(rate) + "/hari
-"
-                            + "----------------------------
-"
-                            + "TOTAL   : " + rupiah.format(total) + "
-"
-                            + "Status  : SEWA AKTIF
-"
-                            + "Terima kasih telah menyewa!";
+                    lastCustomerPhone = "-".equals(phone) ? "" : phone;
+                    lastReceiptText = sb.toString();
 
                     tvPreview.setText(lastReceiptText);
                     refreshHeaderAndStatus();
@@ -221,18 +219,20 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    // 2. MENU NOTA KEMBALI (Selesaikan sewa aktif + hitung denda keterlambatan + kembalikan status READY)
     private void openPengembalianDialog() {
         Cursor c = dbHelper.getActiveTransactions();
         List<Long> ids = new ArrayList<>();
         List<String> labels = new ArrayList<>();
+        List<String> phones = new ArrayList<>();
         while (c.moveToNext()) {
             long id = c.getLong(c.getColumnIndexOrThrow("id"));
             String inv = c.getString(c.getColumnIndexOrThrow("invoice_no"));
             String cust = c.getString(c.getColumnIndexOrThrow("customer_name"));
+            String phone = c.getString(c.getColumnIndexOrThrow("customer_phone"));
             String unit = c.getString(c.getColumnIndexOrThrow("stroller_unit"));
             ids.add(id);
             labels.add(inv + " | " + cust + " (" + unit + ")");
+            phones.add("-".equals(phone) ? "" : phone);
         }
         c.close();
 
@@ -256,12 +256,10 @@ public class MainActivity extends AppCompatActivity {
                     int lateFee = Math.max(0, parseIntSafe(etLateFee.getText().toString().trim(), 0));
                     if (dbHelper.markReturned(txId, lateFee)) {
                         NumberFormat rupiah = NumberFormat.getCurrencyInstance(new Locale("id", "ID"));
-                        lastReceiptText = "=== NOTA PENGEMBALIAN ===
-"
-                                + "Transaksi: " + labels.get(idx) + "
-"
-                                + "Denda    : " + rupiah.format(lateFee) + "
-"
+                        lastCustomerPhone = phones.get(idx);
+                        lastReceiptText = "=== NOTA PENGEMBALIAN ===\n"
+                                + "Transaksi: " + labels.get(idx) + "\n"
+                                + "Denda    : " + rupiah.format(lateFee) + "\n"
                                 + "Status   : SELESAI & UNIT READY";
                         tvPreview.setText(lastReceiptText);
                         refreshHeaderAndStatus();
@@ -272,7 +270,6 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    // 3. MENU DAFTAR UNIT STROLLER (Lihat, tambah unit baru, ubah status READY/TERSEWA)
     private void openUnitStrollerDialog() {
         List<Long> unitIds = new ArrayList<>();
         List<String> unitItems = new ArrayList<>();
@@ -324,7 +321,6 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    // 4. MENU TARIF & PAKET SEWA (Lihat & ubah harga paket)
     private void openTarifSewaDialog() {
         List<Long> pkgIds = new ArrayList<>();
         List<String> pkgNames = new ArrayList<>();
@@ -369,7 +365,6 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    // 5. MENU NOTA KE PDF (Buat file PDF nyata di folder Download/StrollerNota lalu tawarkan bagikan)
     private void exportNotaToPdf() {
         if (lastReceiptText.isEmpty()) {
             Toast.makeText(this, "Buat nota terlebih dahulu sebelum ekspor PDF", Toast.LENGTH_SHORT).show();
@@ -387,8 +382,7 @@ public class MainActivity extends AppCompatActivity {
         paint.setColor(0xFF0F172A);
 
         int y = 28;
-        for (String line : lastReceiptText.split("
-")) {
+        for (String line : lastReceiptText.split("\n")) {
             canvas.drawText(line, 18, y, paint);
             y += 18;
         }
@@ -417,7 +411,6 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    // 6. MENU DATA PENYEWA (Rekap pelanggan dari transaksi tersimpan)
     private void openDataPenyewaDialog() {
         Cursor c = dbHelper.getAllTransactions();
         StringBuilder sb = new StringBuilder();
@@ -430,10 +423,7 @@ public class MainActivity extends AppCompatActivity {
             String status = c.getString(c.getColumnIndexOrThrow("status"));
             sb.append(count).append(". ").append(name)
                     .append(" | WA: ").append(phone)
-                    .append("
-   Unit: ").append(unit).append(" [").append(status).append("]
-
-");
+                    .append("\n   Unit: ").append(unit).append(" [").append(status).append("]\n\n");
         }
         c.close();
 
@@ -445,11 +435,11 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    // 7. MENU RIWAYAT TRANSAKSI (Daftar semua transaksi tersimpan + tap untuk tampilkan nota)
     private void openRiwayatDialog() {
         Cursor c = dbHelper.getAllTransactions();
         List<String> summaries = new ArrayList<>();
         List<String> fullReceipts = new ArrayList<>();
+        List<String> phones = new ArrayList<>();
         NumberFormat rupiah = NumberFormat.getCurrencyInstance(new Locale("id", "ID"));
 
         while (c.moveToNext()) {
@@ -465,23 +455,18 @@ public class MainActivity extends AppCompatActivity {
             String date = c.getString(c.getColumnIndexOrThrow("created_at"));
 
             summaries.add(inv + " | " + cust + " | " + rupiah.format(total) + " [" + status + "]");
-            fullReceipts.add("=== STROLLER NOTA ===
-"
-                    + "No. Nota: " + inv + "
-"
-                    + "Tanggal : " + date + "
-"
-                    + "Penyewa : " + cust + " (" + phone + ")
-"
-                    + "Unit    : " + unit + "
-"
-                    + "Durasi  : " + days + " hari x " + rupiah.format(rate) + "
-"
-                    + "Denda   : " + rupiah.format(lateFee) + "
-"
-                    + "TOTAL   : " + rupiah.format(total + lateFee) + "
-"
-                    + "Status  : " + status);
+            phones.add("-".equals(phone) ? "" : phone);
+
+            String receipt = "=== STROLLER NOTA ===\n"
+                    + "No. Nota: " + inv + "\n"
+                    + "Tanggal : " + date + "\n"
+                    + "Penyewa : " + cust + " (" + phone + ")\n"
+                    + "Unit    : " + unit + "\n"
+                    + "Durasi  : " + days + " hari x " + rupiah.format(rate) + "\n"
+                    + "Denda   : " + rupiah.format(lateFee) + "\n"
+                    + "TOTAL   : " + rupiah.format(total + lateFee) + "\n"
+                    + "Status  : " + status;
+            fullReceipts.add(receipt);
         }
         c.close();
 
@@ -494,6 +479,7 @@ public class MainActivity extends AppCompatActivity {
                 .setTitle("Riwayat Transaksi (Ketuk untuk pratinjau)")
                 .setItems(summaries.toArray(new String[0]), (dialog, which) -> {
                     lastReceiptText = fullReceipts.get(which);
+                    lastCustomerPhone = phones.get(which);
                     tvPreview.setText(lastReceiptText);
                     Toast.makeText(this, "Nota dimuat ke pratinjau", Toast.LENGTH_SHORT).show();
                 })
@@ -501,7 +487,6 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    // 8. MENU PRINTER BLUETOOTH (Pilih perangkat Bluetooth paired + cetak/bagikan)
     private void openPrinterBluetoothDialog() {
         if (!ensureBluetoothPermissions()) {
             return;
@@ -578,10 +563,7 @@ public class MainActivity extends AppCompatActivity {
                 socket.connect();
 
                 OutputStream os = socket.getOutputStream();
-                String payload = textToPrint + "
-
-
-";
+                String payload = textToPrint + "\n\n\n";
                 os.write(payload.getBytes("UTF-8"));
                 os.flush();
 
@@ -615,6 +597,41 @@ public class MainActivity extends AppCompatActivity {
         return true;
     }
 
+    private String normalizeWhatsAppPhone(String rawPhone) {
+        if (rawPhone == null) return "";
+        String digits = rawPhone.replaceAll("[^0-9]", "");
+        if (digits.isEmpty()) return "";
+        if (digits.startsWith("0")) {
+            return "62" + digits.substring(1);
+        }
+        return digits;
+    }
+
+    private void sendReceiptToWhatsApp(String phoneRaw, String receiptText) {
+        if (receiptText == null || receiptText.trim().isEmpty()) {
+            Toast.makeText(this, "Buat nota terlebih dahulu sebelum mengirim ke WhatsApp", Toast.LENGTH_SHORT).show();
+            openBuatNotaDialog();
+            return;
+        }
+
+        String normalized = normalizeWhatsAppPhone(phoneRaw);
+        if (normalized.isEmpty()) {
+            Toast.makeText(this, "Nomor WA penyewa kosong, membuka menu bagikan", Toast.LENGTH_SHORT).show();
+            shareReceiptText(receiptText);
+            return;
+        }
+
+        try {
+            String encoded = URLEncoder.encode(receiptText, "UTF-8");
+            String url = "https://wa.me/" + normalized + "?text=" + encoded;
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "Membuka menu bagikan nota...", Toast.LENGTH_SHORT).show();
+            shareReceiptText(receiptText);
+        }
+    }
+
     private void shareReceiptText(String text) {
         Intent shareIntent = new Intent(Intent.ACTION_SEND);
         shareIntent.setType("text/plain");
@@ -623,7 +640,6 @@ public class MainActivity extends AppCompatActivity {
         startActivity(Intent.createChooser(shareIntent, "Cetak / Bagikan Nota"));
     }
 
-    // 9. MENU PROFIL PERSEWAAN (Simpan nama usaha & alamat ke SharedPreferences)
     private void openProfilTokoDialog() {
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_profil_toko, null);
         EditText etShopName = view.findViewById(R.id.etShopName);
@@ -656,12 +672,10 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    // 10. MENU TENTANG APLIKASI
     private void openTentangDialog() {
         new AlertDialog.Builder(this)
                 .setTitle("Tentang Aplikasi")
-                .setMessage("Stroller Nota v1.1.0
-Aplikasi kasir, nota sewa & pengembalian, manajemen unit & tarif, ekspor PDF, riwayat SQLite, serta cetak Bluetooth untuk persewaan stroller.")
+                .setMessage("Stroller Nota v1.2.0\nAplikasi kasir, nota sewa & pengembalian, manajemen unit & tarif, ekspor PDF, riwayat SQLite, kirim WhatsApp, serta cetak Bluetooth untuk persewaan stroller.")
                 .setPositiveButton("Tutup", null)
                 .show();
     }
