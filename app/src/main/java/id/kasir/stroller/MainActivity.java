@@ -4,7 +4,10 @@ import android.Manifest;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
@@ -20,6 +23,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
@@ -29,11 +33,13 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.text.NumberFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -60,6 +66,11 @@ public class MainActivity extends AppCompatActivity {
     private String lastCustomerPhone = "";
     private String selectedPrinterMac = "";
     private String selectedPrinterName = "";
+    private int paperCharsWidth = 32; // 32 = 58mm, 48 = 80mm
+    private boolean autoCutPaper = true;
+
+    private BroadcastReceiver btScanReceiver;
+    private boolean isReceiverRegistered = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -71,6 +82,8 @@ public class MainActivity extends AppCompatActivity {
 
         selectedPrinterMac = prefs.getString("printer_mac", "");
         selectedPrinterName = prefs.getString("printer_name", "");
+        paperCharsWidth = prefs.getInt("printer_paper_width", 32);
+        autoCutPaper = prefs.getBoolean("printer_auto_cut", true);
 
         tvHeaderSubtitle = findViewById(R.id.tvHeaderSubtitle);
         tvStatusBar = findViewById(R.id.tvStatusBar);
@@ -86,7 +99,8 @@ public class MainActivity extends AppCompatActivity {
             if (!selectedPrinterMac.isEmpty()) {
                 printToBluetoothDevice(selectedPrinterMac, lastReceiptText);
             } else {
-                shareReceiptText(lastReceiptText);
+                Toast.makeText(this, "Pilih atau tangkap printer Bluetooth terlebih dahulu", Toast.LENGTH_SHORT).show();
+                openPrinterBluetoothDialog();
             }
         });
 
@@ -97,6 +111,22 @@ public class MainActivity extends AppCompatActivity {
         setupAllMenus();
     }
 
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        unregisterScanReceiverSafe();
+    }
+
+    private void unregisterScanReceiverSafe() {
+        if (isReceiverRegistered && btScanReceiver != null) {
+            try {
+                unregisterReceiver(btScanReceiver);
+            } catch (Exception ignored) {
+            }
+            isReceiverRegistered = false;
+        }
+    }
+
     private void refreshHeaderAndStatus() {
         String shopName = prefs.getString("shop_name", "Stroller Nota");
         String shopTagline = prefs.getString("shop_tagline", "Kasir & Nota Persewaan Stroller");
@@ -105,7 +135,10 @@ public class MainActivity extends AppCompatActivity {
         int ready = dbHelper.countReadyUnits();
         int keluar = dbHelper.countRentedUnits();
         int total = dbHelper.countTotalUnits();
-        String btLabel = selectedPrinterName.isEmpty() ? "Printer: Belum dipilih" : "Printer: " + selectedPrinterName;
+        String paperLabel = (paperCharsWidth == 48) ? "80mm" : "58mm";
+        String btLabel = selectedPrinterName.isEmpty()
+                ? "Printer: Belum dipilih"
+                : "Printer: " + selectedPrinterName + " (" + paperLabel + ")";
         tvStatusBar.setText(btLabel + " | Ready: " + ready + "/" + total + " | Keluar: " + keluar);
     }
 
@@ -238,23 +271,26 @@ public class MainActivity extends AppCompatActivity {
                     NumberFormat rupiah = NumberFormat.getCurrencyInstance(new Locale("id", "ID"));
                     String shopName = prefs.getString("shop_name", "Stroller Nota");
                     String shopAddress = prefs.getString("shop_address", "");
+                    String sep = repeatChar('-', paperCharsWidth);
 
                     StringBuilder sb = new StringBuilder();
-                    sb.append("=== ").append(shopName.toUpperCase(Locale.ROOT)).append(" ===\n");
+                    sb.append(shopName.toUpperCase(Locale.ROOT)).append("\n");
                     if (!shopAddress.isEmpty()) {
                         sb.append(shopAddress).append("\n");
                     }
+                    sb.append(sep).append("\n");
                     sb.append("No. Nota: ").append(invoiceNo).append("\n");
                     sb.append("Tanggal : ").append(nowStr).append("\n");
                     sb.append("Penyewa : ").append(customer).append("\n");
                     sb.append("No. WA  : ").append(phone).append("\n");
-                    sb.append("Unit    : ").append(cleanUnit).append(" (TERSEWA)\n");
+                    sb.append("Unit    : ").append(cleanUnit).append("\n");
                     sb.append("Durasi  : ").append(days).append(" hari\n");
                     sb.append("Sewa    : ").append(rupiah.format(rentalSubtotal)).append("\n");
                     sb.append("Ongkir  : ").append(rupiah.format(deliveryFee)).append("\n");
-                    sb.append("----------------------------\n");
+                    sb.append(sep).append("\n");
                     sb.append("TOTAL   : ").append(rupiah.format(total)).append("\n");
                     sb.append("Status  : SEWA AKTIF\n");
+                    sb.append(sep).append("\n");
                     sb.append("Terima kasih telah menyewa!");
 
                     lastInvoiceNo = invoiceNo;
@@ -306,11 +342,14 @@ public class MainActivity extends AppCompatActivity {
                     int lateFee = Math.max(0, parseIntSafe(etLateFee.getText().toString().trim(), 0));
                     if (dbHelper.markReturned(txId, lateFee)) {
                         NumberFormat rupiah = NumberFormat.getCurrencyInstance(new Locale("id", "ID"));
+                        String sep = repeatChar('-', paperCharsWidth);
                         lastCustomerPhone = phones.get(idx);
-                        lastReceiptText = "=== NOTA PENGEMBALIAN ===\n"
+                        lastReceiptText = "NOTA PENGEMBALIAN\n"
+                                + sep + "\n"
                                 + "Transaksi: " + labels.get(idx) + "\n"
                                 + "Denda    : " + rupiah.format(lateFee) + "\n"
-                                + "Status   : SELESAI & UNIT READY";
+                                + "Status   : SELESAI & UNIT READY\n"
+                                + sep;
                         tvPreview.setText(lastReceiptText);
                         refreshHeaderAndStatus();
                         Toast.makeText(this, "Unit dikembalikan & status menjadi READY", Toast.LENGTH_SHORT).show();
@@ -622,7 +661,9 @@ public class MainActivity extends AppCompatActivity {
             summaries.add(inv + " | " + cust + " | " + rupiah.format(total + lateFee) + " [" + status + "]");
             phones.add("-".equals(phone) ? "" : phone);
 
-            String receipt = "=== STROLLER NOTA ===\n"
+            String sep = repeatChar('-', paperCharsWidth);
+            String receipt = "STROLLER NOTA\n"
+                    + sep + "\n"
                     + "No. Nota: " + inv + "\n"
                     + "Tanggal : " + date + "\n"
                     + "Penyewa : " + cust + " (" + phone + ")\n"
@@ -630,6 +671,7 @@ public class MainActivity extends AppCompatActivity {
                     + "Durasi  : " + days + " hari x " + rupiah.format(rate) + "\n"
                     + "Ongkir  : " + rupiah.format(delivery) + "\n"
                     + "Denda   : " + rupiah.format(lateFee) + "\n"
+                    + sep + "\n"
                     + "TOTAL   : " + rupiah.format(total + lateFee) + "\n"
                     + "Status  : " + status;
             fullReceipts.add(receipt);
@@ -653,6 +695,8 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
+    // ==================== PENGATURAN & SCAN PRINTER BLUETOOTH ====================
+
     private void openPrinterBluetoothDialog() {
         if (!ensureBluetoothPermissions()) {
             return;
@@ -664,7 +708,9 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         if (!adapter.isEnabled()) {
-            Toast.makeText(this, "Aktifkan Bluetooth terlebih dahulu", Toast.LENGTH_SHORT).show();
+            Intent enableBtIntent = new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE);
+            startActivity(enableBtIntent);
+            Toast.makeText(this, "Silakan aktifkan Bluetooth lalu buka kembali menu ini", Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -675,9 +721,10 @@ public class MainActivity extends AppCompatActivity {
 
         if (bonded != null) {
             for (BluetoothDevice dev : bonded) {
-                String name = dev.getName() != null ? dev.getName() : "Perangkat BT";
+                String name = dev.getName() != null ? dev.getName() : "Printer BT";
                 String mac = dev.getAddress();
-                deviceLabels.add(name + " (" + mac + ")");
+                String activeMark = mac.equals(selectedPrinterMac) ? " [AKTIF]" : "";
+                deviceLabels.add(name + " (" + mac + ")" + activeMark);
                 deviceMacs.add(mac);
                 deviceNames.add(name);
             }
@@ -685,18 +732,17 @@ public class MainActivity extends AppCompatActivity {
 
         if (deviceLabels.isEmpty()) {
             new AlertDialog.Builder(this)
-                    .setTitle("Printer Bluetooth")
-                    .setMessage("Belum ada perangkat Bluetooth yang di-pair di pengaturan HP. Bagikan teks nota ke aplikasi printer thermal sebagai alternatif.")
-                    .setPositiveButton("Bagikan Nota", (d, w) -> {
-                        if (!lastReceiptText.isEmpty()) shareReceiptText(lastReceiptText);
-                    })
+                    .setTitle("Pengaturan Printer Bluetooth")
+                    .setMessage("Belum ada printer Bluetooth yang terhubung.\nKetuk 'Tangkap Printer BT' untuk memindai printer thermal di sekitar.")
+                    .setPositiveButton("Tangkap Printer BT", (d, w) -> startScanBluetoothPrinters())
+                    .setNeutralButton("Setting Kertas", (d, w) -> openPrinterPaperSettingsDialog())
                     .setNegativeButton("Tutup", null)
                     .show();
             return;
         }
 
         new AlertDialog.Builder(this)
-                .setTitle("Pilih Printer Bluetooth")
+                .setTitle("Pilih Printer Bluetooth (Terpasang)")
                 .setItems(deviceLabels.toArray(new String[0]), (dialog, which) -> {
                     selectedPrinterMac = deviceMacs.get(which);
                     selectedPrinterName = deviceNames.get(which);
@@ -705,40 +751,247 @@ public class MainActivity extends AppCompatActivity {
                             .putString("printer_name", selectedPrinterName)
                             .apply();
                     refreshHeaderAndStatus();
-                    if (!lastReceiptText.isEmpty()) {
-                        printToBluetoothDevice(selectedPrinterMac, lastReceiptText);
-                    } else {
-                        Toast.makeText(this, "Printer dipilih: " + selectedPrinterName, Toast.LENGTH_SHORT).show();
-                    }
+                    Toast.makeText(this, "Printer aktif: " + selectedPrinterName, Toast.LENGTH_SHORT).show();
                 })
+                .setPositiveButton("Tangkap Printer BT", (dialog, which) -> startScanBluetoothPrinters())
+                .setNeutralButton("Setting & Tes", (dialog, which) -> openPrinterPaperSettingsDialog())
                 .setNegativeButton("Tutup", null)
                 .show();
+    }
+
+    private void startScanBluetoothPrinters() {
+        if (!ensureBluetoothPermissions()) {
+            return;
+        }
+
+        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        if (adapter == null || !adapter.isEnabled()) {
+            Toast.makeText(this, "Pastikan Bluetooth dalam keadaan aktif", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        List<BluetoothDevice> foundDevices = new ArrayList<>();
+        List<String> foundLabels = new ArrayList<>();
+        ArrayAdapter<String> scanAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, foundLabels);
+
+        AlertDialog scanDialog = new AlertDialog.Builder(this)
+                .setTitle("Menangkap Printer Bluetooth...")
+                .setAdapter(scanAdapter, (dialog, which) -> {
+                    if (adapter.isDiscovering()) {
+                        adapter.cancelDiscovery();
+                    }
+                    unregisterScanReceiverSafe();
+
+                    BluetoothDevice chosen = foundDevices.get(which);
+                    String name = chosen.getName() != null ? chosen.getName() : "Printer BT";
+                    String mac = chosen.getAddress();
+
+                    if (chosen.getBondState() != BluetoothDevice.BOND_BONDED) {
+                        chosen.createBond();
+                        Toast.makeText(this, "Memasangkan dengan " + name + "...", Toast.LENGTH_SHORT).show();
+                    }
+
+                    selectedPrinterMac = mac;
+                    selectedPrinterName = name;
+                    prefs.edit()
+                            .putString("printer_mac", selectedPrinterMac)
+                            .putString("printer_name", selectedPrinterName)
+                            .apply();
+                    refreshHeaderAndStatus();
+                    Toast.makeText(this, "Printer tertangkap & dipilih: " + name, Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Stop & Tutup", (dialog, which) -> {
+                    if (adapter.isDiscovering()) {
+                        adapter.cancelDiscovery();
+                    }
+                    unregisterScanReceiverSafe();
+                })
+                .create();
+
+        scanDialog.setOnDismissListener(d -> {
+            if (adapter.isDiscovering()) {
+                adapter.cancelDiscovery();
+            }
+            unregisterScanReceiverSafe();
+        });
+
+        unregisterScanReceiverSafe();
+        btScanReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                String action = intent.getAction();
+                if (BluetoothDevice.ACTION_FOUND.equals(action)) {
+                    BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                    if (device != null && device.getAddress() != null) {
+                        boolean exists = false;
+                        for (BluetoothDevice d : foundDevices) {
+                            if (device.getAddress().equals(d.getAddress())) {
+                                exists = true;
+                                break;
+                            }
+                        }
+                        if (!exists) {
+                            foundDevices.add(device);
+                            String devName = device.getName() != null ? device.getName() : "Perangkat Tanpa Nama";
+                            String bondNote = (device.getBondState() == BluetoothDevice.BOND_BONDED) ? " [Paired]" : " [Baru]";
+                            foundLabels.add(devName + "\n" + device.getAddress() + bondNote);
+                            scanAdapter.notifyDataSetChanged();
+                        }
+                    }
+                } else if (BluetoothAdapter.ACTION_DISCOVERY_FINISHED.equals(action)) {
+                    if (scanDialog.isShowing()) {
+                        scanDialog.setTitle(foundDevices.isEmpty()
+                                ? "Tidak ada printer BT ditemukan"
+                                : "Hasil Scan (" + foundDevices.size() + " perangkat)");
+                    }
+                }
+            }
+        };
+
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(BluetoothDevice.ACTION_FOUND);
+        filter.addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED);
+        registerReceiver(btScanReceiver, filter);
+        isReceiverRegistered = true;
+
+        if (adapter.isDiscovering()) {
+            adapter.cancelDiscovery();
+        }
+        adapter.startDiscovery();
+        scanDialog.show();
+    }
+
+    private void openPrinterPaperSettingsDialog() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (18 * getResources().getDisplayMetrics().density);
+        container.setPadding(pad, pad, pad, pad);
+
+        TextView tvInfo = new TextView(this);
+        tvInfo.setText("Printer terpilih: " + (selectedPrinterName.isEmpty() ? "Belum ada" : selectedPrinterName + " (" + selectedPrinterMac + ")"));
+        container.addView(tvInfo);
+
+        TextView tvPaperLabel = new TextView(this);
+        tvPaperLabel.setText("\nLebar Kertas Thermal:");
+        container.addView(tvPaperLabel);
+
+        Spinner spPaper = new Spinner(this);
+        String[] papers = {"58mm (32 karakter - Standar Kasir Mini)", "80mm (48 karakter - Kertas Lebar)"};
+        spPaper.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, papers));
+        spPaper.setSelection(paperCharsWidth == 48 ? 1 : 0);
+        container.addView(spPaper);
+
+        CheckBox cbAutoCut = new CheckBox(this);
+        cbAutoCut.setText("Potong kertas otomatis (Auto-Cut ESC/POS)");
+        cbAutoCut.setChecked(autoCutPaper);
+        container.addView(cbAutoCut);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Setting Printer & Tes Cetak")
+                .setView(container)
+                .setPositiveButton("Simpan Setting", (dialog, which) -> {
+                    paperCharsWidth = (spPaper.getSelectedItemPosition() == 1) ? 48 : 32;
+                    autoCutPaper = cbAutoCut.isChecked();
+                    prefs.edit()
+                            .putInt("printer_paper_width", paperCharsWidth)
+                            .putBoolean("printer_auto_cut", autoCutPaper)
+                            .apply();
+                    refreshHeaderAndStatus();
+                    Toast.makeText(this, "Pengaturan printer disimpan", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("Tes Print", (dialog, which) -> {
+                    paperCharsWidth = (spPaper.getSelectedItemPosition() == 1) ? 48 : 32;
+                    autoCutPaper = cbAutoCut.isChecked();
+                    prefs.edit()
+                            .putInt("printer_paper_width", paperCharsWidth)
+                            .putBoolean("printer_auto_cut", autoCutPaper)
+                            .apply();
+                    refreshHeaderAndStatus();
+
+                    if (selectedPrinterMac.isEmpty()) {
+                        Toast.makeText(this, "Pilih / tangkap printer Bluetooth dulu sebelum tes print", Toast.LENGTH_SHORT).show();
+                        startScanBluetoothPrinters();
+                    } else {
+                        String shopName = prefs.getString("shop_name", "STROLLER NOTA");
+                        String sep = repeatChar('-', paperCharsWidth);
+                        String testText = shopName.toUpperCase(Locale.ROOT) + "\n"
+                                + sep + "\n"
+                                + "TES PRINT BLUETOOTH BERHASIL\n"
+                                + "Printer : " + selectedPrinterName + "\n"
+                                + "Kertas  : " + (paperCharsWidth == 48 ? "80mm" : "58mm") + "\n"
+                                + sep + "\n"
+                                + "Siap mencetak nota sewa!";
+                        printToBluetoothDevice(selectedPrinterMac, testText);
+                    }
+                })
+                .setNegativeButton("Batal", null)
+                .show();
+    }
+
+    private byte[] buildEscPosPayload(String textToPrint) {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try {
+            // ESC @ (Inisialisasi printer thermal)
+            baos.write(new byte[]{0x1B, 0x40});
+            // ESC a 0 (Rata kiri)
+            baos.write(new byte[]{0x1B, 0x61, 0x00});
+
+            String[] lines = textToPrint.split("\n");
+            for (int i = 0; i < lines.length; i++) {
+                String line = lines[i];
+                if (i == 0) {
+                    // Judul toko rata tengah & cetak tebal (ESC a 1, ESC E 1)
+                    baos.write(new byte[]{0x1B, 0x61, 0x01, 0x1B, 0x45, 0x01});
+                    baos.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+                    baos.write(new byte[]{0x1B, 0x45, 0x00, 0x1B, 0x61, 0x00});
+                } else {
+                    baos.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+                }
+            }
+
+            // Feed 3 baris kosong agar tulisan tidak terpotong
+            baos.write("\n\n\n".getBytes(StandardCharsets.UTF_8));
+
+            if (autoCutPaper) {
+                // GS V 66 0 (Partial cut pada printer thermal yang mendukung)
+                baos.write(new byte[]{0x1D, 0x56, 0x42, 0x00});
+            }
+        } catch (IOException ignored) {
+        }
+        return baos.toByteArray();
     }
 
     private void printToBluetoothDevice(String macAddress, String textToPrint) {
         if (!ensureBluetoothPermissions()) {
             return;
         }
+        Toast.makeText(this, "Menghubungkan ke " + selectedPrinterName + "...", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             BluetoothSocket socket = null;
             try {
                 BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+                if (adapter.isDiscovering()) {
+                    adapter.cancelDiscovery();
+                }
                 BluetoothDevice device = adapter.getRemoteDevice(macAddress);
                 socket = device.createRfcommSocketToServiceRecord(SPP_UUID);
-                adapter.cancelDiscovery();
                 socket.connect();
 
                 OutputStream os = socket.getOutputStream();
-                String payload = textToPrint + "\n\n\n";
-                os.write(payload.getBytes("UTF-8"));
+                byte[] escPosBytes = buildEscPosPayload(textToPrint);
+                os.write(escPosBytes);
                 os.flush();
 
-                runOnUiThread(() -> Toast.makeText(this, "Berhasil mengirim nota ke printer Bluetooth", Toast.LENGTH_SHORT).show());
+                Thread.sleep(400);
+                runOnUiThread(() -> Toast.makeText(this, "Nota berhasil dicetak ke " + selectedPrinterName, Toast.LENGTH_SHORT).show());
             } catch (Exception e) {
-                runOnUiThread(() -> {
-                    Toast.makeText(this, "Gagal cetak langsung BT, membuka opsi bagikan...", Toast.LENGTH_SHORT).show();
-                    shareReceiptText(textToPrint);
-                });
+                runOnUiThread(() -> new AlertDialog.Builder(this)
+                        .setTitle("Gagal Terhubung ke Printer")
+                        .setMessage("Pastikan printer thermal menyala, kertas terpasang, dan berada dalam jangkauan Bluetooth.\n\nDetail: " + e.getMessage())
+                        .setPositiveButton("Pilih / Scan Ulang", (d, w) -> openPrinterBluetoothDialog())
+                        .setNeutralButton("Bagikan Teks", (d, w) -> shareReceiptText(textToPrint))
+                        .setNegativeButton("Tutup", null)
+                        .show());
             } finally {
                 if (socket != null) {
                     try {
@@ -751,16 +1004,31 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private boolean ensureBluetoothPermissions() {
+        List<String> needed = new ArrayList<>();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
-                    || ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this,
-                        new String[]{Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN},
-                        REQ_BT_PERMS);
-                return false;
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.BLUETOOTH_CONNECT);
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.BLUETOOTH_SCAN);
             }
         }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        }
+        if (!needed.isEmpty()) {
+            ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQ_BT_PERMS);
+            return false;
+        }
         return true;
+    }
+
+    private String repeatChar(char ch, int count) {
+        StringBuilder sb = new StringBuilder(count);
+        for (int i = 0; i < count; i++) {
+            sb.append(ch);
+        }
+        return sb.toString();
     }
 
     private String normalizeWhatsAppPhone(String rawPhone) {
@@ -841,7 +1109,7 @@ public class MainActivity extends AppCompatActivity {
     private void openTentangDialog() {
         new AlertDialog.Builder(this)
                 .setTitle("Tentang Aplikasi")
-                .setMessage("Stroller Nota v1.3.0\nAplikasi kasir, nota sewa & pengembalian, manajemen unit & unit keluar, paket sewa, ongkos kirim, ekspor PDF, riwayat SQLite, kirim WhatsApp, serta cetak Bluetooth.")
+                .setMessage("Stroller Nota v1.4.0\nAplikasi kasir, nota sewa & pengembalian, manajemen unit & unit keluar, paket sewa, ongkos kirim, ekspor PDF, riwayat SQLite, kirim WhatsApp, serta scan & cetak thermal Bluetooth.")
                 .setPositiveButton("Tutup", null)
                 .show();
     }
